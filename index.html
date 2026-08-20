@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Server Absen & Uang Makan - Baraka Express Madiun</title>
+    <!-- Tailwind CSS & FontAwesome -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- SheetJS untuk baca Excel (.xls / .xlsx) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+
+        /* KODE CSS KHUSUS CETAK THERMAL (DIPERTEBAL) */
+        @media print {
+            body * {
+                visibility: hidden;
+            }
+            #slip-container, #slip-container * {
+                visibility: visible;
+            }
+            #slip-container {
+                position: absolute;
+                left: 0;
+                top: 0;
+                width: 100% !important;
+                max-width: 100% !important;
+                margin: 0 !important;
+                padding: 2px !important;
+                border: none !important;
+                background: white !important;
+                box-shadow: none !important;
+                
+                /* PENGATURAN KETEBALAN FONT THERMAL */
+                font-family: 'Courier New', Courier, monospace !important;
+                font-weight: 900 !important; /* Menebalkan seluruh teks */
+                color: #000000 !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+            }
+            
+            /* Memaksa elemen teks di dalam slip ikut tebal maksimal */
+            #slip-container th, 
+            #slip-container td, 
+            #slip-container div {
+                font-weight: 900 !important;
+                color: #000000 !important;
+            }
+
+            .no-print {
+                display: none !important;
+            }
+            @page {
+                size: 58mm auto; /* Ubah ke 80mm auto jika menggunakan printer 80mm */
+                margin: 0;
+            }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800 flex h-screen overflow-hidden">
+
+    <!-- SIDEBAR NAVIGATION -->
+    <aside class="w-64 bg-red-900 text-white flex flex-col shadow-2xl z-20">
+        <div class="p-5 border-b border-red-800 flex items-center space-x-3">
+            <i class="fa-solid fa-truck-fast text-amber-400 text-2xl"></i>
+            <div>
+                <h2 class="font-extrabold text-lg tracking-wider italic">BARAKA <span class="text-amber-400">EXPRESS</span></h2>
+                <p class="text-xs text-red-200">Pool Madiun Server</p>
+            </div>
+        </div>
+        <nav class="flex-1 p-4 space-y-2 overflow-y-auto">
+            <button onclick="switchTab('dashboard')" id="nav-dashboard" class="w-full flex items-center space-x-3 px-4 py-3 rounded-xl bg-red-800 text-amber-300 font-semibold transition shadow"><i class="fa-solid fa-chart-line w-5"></i><span>Dashboard Realtime</span></button>
+            <button onclick="switchTab('master')" id="nav-master" class="w-full flex items-center space-x-3 px-4 py-3 rounded-xl hover:bg-red-800 transition text-gray-200"><i class="fa-solid fa-users-gear w-5"></i><span>Master Karyawan</span></button>
+            <button onclick="switchTab('riwayat')" id="nav-riwayat" class="w-full flex items-center space-x-3 px-4 py-3 rounded-xl hover:bg-red-800 transition text-gray-200"><i class="fa-solid fa-file-invoice-dollar w-5"></i><span>Riwayat & Slip Mingguan</span></button>
+            <button onclick="switchTab('arsip')" id="nav-arsip" class="w-full flex items-center space-x-3 px-4 py-3 rounded-xl hover:bg-red-800 transition text-gray-200"><i class="fa-solid fa-box-archive w-5"></i><span>Arsip Pertanggal</span></button>
+            <button onclick="switchTab('pengaturan')" id="nav-pengaturan" class="w-full flex items-center space-x-3 px-4 py-3 rounded-xl hover:bg-red-800 transition text-gray-200"><i class="fa-solid fa-gears w-5"></i><span>Pengaturan Sistem</span></button>
+        </nav>
+        <div class="p-4 border-t border-red-800 text-xs text-center text-red-300 flex justify-between items-center">
+            <span>v3.7 Enterprise Server</span>
+            <button onclick="resetAllData()" class="text-amber-300 hover:text-white underline text-[10px]" title="Reset Data ke Default">Reset Data</button>
+        </div>
+    </aside>
+
+    <!-- MAIN CONTENT AREA -->
+    <main class="flex-1 flex flex-col overflow-hidden">
+        
+        <!-- TOPBAR -->
+        <header class="bg-white shadow-sm px-6 py-4 flex justify-between items-center z-10">
+            <div class="flex items-center space-x-4">
+                <span id="current-date-display" class="font-bold text-gray-700 bg-gray-100 px-3 py-1.5 rounded-lg text-sm border">Tanggal: 20/08/2026</span>
+                <label class="cursor-pointer bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg text-sm font-semibold shadow flex items-center space-x-2 transition">
+                    <i class="fa-solid fa-file-excel"></i>
+                    <span>Tarik Data Excel Absen</span>
+                    <input type="file" id="excelFile" accept=".xls, .xlsx" class="hidden" onchange="importExcel(event)">
+                </label>
+            </div>
+            <div class="flex items-center space-x-3">
+                <button onclick="simpanArsipHariIni()" class="bg-amber-500 hover:bg-amber-600 text-white px-4 py-2 rounded-lg text-sm font-semibold shadow transition"><i class="fa-solid fa-floppy-disk mr-2"></i>Arsipkan Hari Ini</button>
+                <div class="w-10 h-10 rounded-full bg-red-100 text-red-700 font-bold flex items-center justify-center border border-red-300">PM</div>
+            </div>
+        </header>
+
+        <!-- CONTENT VIEWS -->
+        <div class="flex-1 overflow-y-auto p-6 bg-gray-50">
+
+            <!-- 1. DASHBOARD TAB -->
+            <section id="tab-dashboard" class="space-y-6">
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-5">
+                    <div class="bg-white p-5 rounded-2xl shadow-sm border border-gray-200 flex items-center justify-between">
+                        <div><p class="text-xs text-gray-500 font-medium uppercase">Total Karyawan</p><h3 id="stat-total" class="text-2xl font-bold text-gray-800 mt-1">0</h3></div>
+                        <div class="w-12 h-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center text-xl"><i class="fa-solid fa-users"></i></div>
+                    </div>
+                    <div class="bg-white p-5 rounded-2xl shadow-sm border border-gray-200 flex items-center justify-between">
+                        <div><p class="text-xs text-gray-500 font-medium uppercase">Hadir Masuk</p><h3 id="stat-masuk" class="text-2xl font-bold text-green-600 mt-1">0</h3></div>
+                        <div class="w-12 h-12 rounded-xl bg-green-50 text-green-600 flex items-center justify-center text-xl"><i class="fa-solid fa-right-to-bracket"></i></div>
+                    </div>
+                    <div class="bg-white p-5 rounded-2xl shadow-sm border border-gray-200 flex items-center justify-between">
+                        <div><p class="text-xs text-gray-500 font-medium uppercase">Absen Pulang</p><h3 id="stat-pulang" class="text-2xl font-bold text-amber-600 mt-1">0</h3></div>
+                        <div class="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center text-xl"><i class="fa-solid fa-right-from-bracket"></i></div>
+                    </div>
+                    <div class="bg-white p-5 rounded-2xl shadow-sm border border-gray-200 flex items-center justify-between">
+                        <div><p class="text-xs text-gray-500 font-medium uppercase">Total Uang Makan Diterima</p><h3 id="stat-uang" class="text-2xl font-bold text-red-600 mt-1">Rp 0</h3></div>
+                        <div class="w-12 h-12 rounded-xl bg-red-50 text-red-600 flex items-center justify-center text-xl"><i class="fa-solid fa-rupiah-sign"></i></div>
+                    </div>
+                </div>
+
+                <!-- Table Dashboard -->
+                <div class="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
+                    <div class="p-5 border-b border-gray-200 flex justify-between items-center">
+                        <h3 class="font-bold text-gray-800 text-base"><i class="fa-solid fa-table-list mr-2 text-red-700"></i>Rekapitulasi Absensi & Uang Makan Realtime</h3>
+                        <div class="flex items-center space-x-2">
+                            <input type="date" id="filter-tanggal" onchange="renderDashboard()" class="border px-3 py-1.5 rounded-lg text-sm bg-gray-50">
+                        </div>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse text-sm">
+                            <thead>
+                                <tr class="bg-gray-50 text-gray-600 uppercase text-xs tracking-wider border-b">
+                                    <th class="p-4">ID</th>
+                                    <th class="p-4">Nama Karyawan</th>
+                                    <th class="p-4">Status</th>
+                                    <th class="p-4">Masuk (IN)</th>
+                                    <th class="p-4">Pulang (OUT)</th>
+                                    <th class="p-4">Uang Makan Pokok</th>
+                                    <th class="p-4">Potongan</th>
+                                    <th class="p-4">Diterima</th>
+                                    <th class="p-4 text-center">Aksi (Edit / Roll / WA)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="table-dashboard-body" class="divide-y divide-gray-100"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 2. MASTER KARYAWAN TAB -->
+            <section id="tab-master" class="space-y-6 hidden">
+                <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-200">
+                    <div class="flex justify-between items-center mb-4">
+                        <h3 class="font-bold text-gray-800 text-base"><i class="fa-solid fa-id-card mr-2 text-red-700"></i>Kelola Data Master Karyawan & Nominal Uang Makan</h3>
+                        <div class="flex space-x-3">
+                            <input type="text" id="search-master" oninput="renderMaster()" placeholder="Cari nama/ID..." class="border px-3 py-1.5 rounded-lg text-sm w-64">
+                            <button onclick="openModalKaryawan()" class="bg-red-700 hover:bg-red-800 text-white px-4 py-2 rounded-lg text-sm font-semibold transition"><i class="fa-solid fa-plus mr-2"></i>Tambah Karyawan</button>
+                        </div>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse text-sm">
+                            <thead>
+                                <tr class="bg-gray-50 text-gray-600 uppercase text-xs tracking-wider border-b">
+                                    <th class="p-4">ID / AC-No</th>
+                                    <th class="p-4">Nama Karyawan</th>
+                                    <th class="p-4">No. WhatsApp</th>
+                                    <th class="p-4">Uang Makan Pokok (Rp)</th>
+                                    <th class="p-4">Jam Masuk</th>
+                                    <th class="p-4">Jam Pulang</th>
+                                    <th class="p-4 text-center">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody id="table-master-body" class="divide-y divide-gray-100"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 3. RIWAYAT & SLIP TAB -->
+            <section id="tab-riwayat" class="space-y-6 hidden">
+                <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-200">
+                    <h3 class="font-bold text-gray-800 text-base mb-4"><i class="fa-solid fa-receipt mr-2 text-red-700"></i>Cetak Slip & Rincian Mingguan (Senin - Minggu)</h3>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+                        <div>
+                            <label class="block text-xs font-semibold uppercase text-gray-500 mb-1">Pilih Karyawan</label>
+                            <select id="riwayat-karyawan" class="w-full border px-3 py-2 rounded-lg text-sm bg-gray-50"></select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold uppercase text-gray-500 mb-1">Pilih Tanggal Acuan Minggu</label>
+                            <input type="date" id="riwayat-tgl" class="w-full border px-3 py-2 rounded-lg text-sm bg-gray-50">
+                        </div>
+                        <div class="flex items-end">
+                            <button onclick="generateSlipMingguan()" class="w-full bg-red-700 hover:bg-red-800 text-white py-2 rounded-lg text-sm font-semibold transition shadow"><i class="fa-solid fa-print mr-2"></i>Tampilkan Rekap Mingguan</button>
+                        </div>
+                    </div>
+                    <!-- Area Slip yang disesuaikan ke Thermal Print -->
+                    <div id="slip-container" class="border border-dashed border-gray-300 p-6 rounded-xl bg-white max-w-[320px] mx-auto hidden">
+                        <!-- Slip Render Area -->
+                    </div>
+                </div>
+            </section>
+
+            <!-- 4. ARsip PERTANGGAL TAB -->
+            <section id="tab-arsip" class="space-y-6 hidden">
+                <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-200">
+                    <div class="flex justify-between items-center mb-4">
+                        <h3 class="font-bold text-gray-800 text-base"><i class="fa-solid fa-box-archive mr-2 text-red-700"></i>Arsip Data Absensi & Keuangan Pertanggal</h3>
+                        <div class="flex space-x-2">
+                            <input type="date" id="download-json-tgl" class="border px-3 py-1.5 rounded-lg text-sm bg-gray-50">
+                            <button onclick="downloadJsonPerTanggal()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-1.5 rounded-lg text-sm font-semibold shadow transition"><i class="fa-solid fa-download mr-1"></i>Download JSON</button>
+                        </div>
+                    </div>
+                    <div id="arsip-list" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
+                </div>
+            </section>
+
+            <!-- 5. PENGATURAN SISTEM TAB -->
+            <section id="tab-pengaturan" class="space-y-6 hidden">
+                <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-200 max-w-2xl">
+                    <h3 class="font-bold text-gray-800 text-base mb-4"><i class="fa-solid fa-sliders mr-2 text-red-700"></i>Konfigurasi Tarif Default & Aturan Potongan</h3>
+                    <div class="space-y-4 text-sm">
+                        <div>
+                            <label class="block font-medium text-gray-700">Standard Uang Makan Default (Rp)</label>
+                            <input type="number" id="cfg-normal" value="50000" class="w-full border px-3 py-2 rounded-lg mt-1">
+                        </div>
+                        <div>
+                            <label class="block font-medium text-gray-700">Potongan Terlambat per 5 Menit (Rp)</label>
+                            <input type="number" id="cfg-pot-menit" value="5000" class="w-full border px-3 py-2 rounded-lg mt-1">
+                        </div>
+                        <div>
+                            <label class="block font-medium text-gray-700">Potongan Tidak Absen Pulang (%)</label>
+                            <input type="number" id="cfg-pot-pulang" value="50" class="w-full border px-3 py-2 rounded-lg mt-1">
+                        </div>
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <label class="block font-medium text-gray-700">Uang Makan Status Dinas</label>
+                                <select id="cfg-dinas" class="w-full border px-3 py-2 rounded-lg mt-1">
+                                    <option value="full">Dapat Full (100%)</option>
+                                    <option value="zero">Tidak Dapat (0)</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block font-medium text-gray-700">Uang Makan Libur / Cuti / Sakit / Alfa</label>
+                                <input type="text" disabled value="Rp 0 (0%)" class="w-full border px-3 py-2 rounded-lg mt-1 bg-gray-100 text-gray-500">
+                            </div>
+                        </div>
+                        <button onclick="savePengaturan()" class="bg-red-700 hover:bg-red-800 text-white px-5 py-2.5 rounded-lg font-semibold shadow transition">Simpan Pengaturan</button>
+                    </div>
+                </div>
+            </section>
+
+        </div>
+    </main>
+
+    <!-- MODAL EDIT KARYAWAN / ABSEN -->
+    <div id="modal-edit" class="fixed inset-0 bg-black/50 hidden flex items-center justify-center z-50 p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl">
+            <h3 id="modal-title" class="font-bold text-lg mb-4 text-gray-800">Edit Data</h3>
+            <div id="modal-form-content" class="space-y-4 text-sm"></div>
+            <div class="mt-6 flex justify-end space-x-3">
+                <button onclick="closeModal()" class="px-4 py-2 bg-gray-200 hover:bg-gray-300 rounded-lg font-semibold">Batal</button>
+                <button onclick="saveModalData()" class="px-4 py-2 bg-red-700 hover:bg-red-800 text-white rounded-lg font-semibold shadow">Simpan</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- JAVASCRIPT LOGIC -->
+    <script>
+        const defaultKaryawan = [
+            { id: "300467", nama: "ANDIKA SAPUTRA", hp: "628123456789", uangMakan: 69000, jamMasuk: "06:00", jamPulang: "17:00", status: "masuk" },
+            { id: "300464", nama: "FLORENCES ARTHA YUDA", hp: "628123456789", uangMakan: 66000, jamMasuk: "06:00", jamPulang: "17:00", status: "masuk" },
+            { id: "300465", nama: "ANDIKA SETIAWAN", hp: "628123456789", uangMakan: 64000, jamMasuk: "06:00", jamPulang: "17:00", status: "masuk" }
+        ];
+
+        const defaultAbsensi = {
+            "2026-08-20": {
+                "300467": { masuk: "06:00", pulang: "17:00", status: "masuk" }
+            }
+        };
+
+        const defaultConfig = { normal: 50000, potMenit: 5000, potPulang: 50, dinasFull: true };
+        const defaultArsip = ["2026-08-20"];
+
+        let karyawanList = JSON.parse(localStorage.getItem('baraka_karyawan')) || defaultKaryawan;
+        let absensiData = JSON.parse(localStorage.getItem('baraka_absensi')) || defaultAbsensi;
+        let arsipList = JSON.parse(localStorage.getItem('baraka_arsip')) || defaultArsip;
+        let config = JSON.parse(localStorage.getItem('baraka_config')) || defaultConfig;
+        let activeDate = "2026-08-20";
+
+        karyawanList.forEach(k => {
+            if(!k.jamMasuk) k.jamMasuk = "06:00";
+            if(!k.jamPulang) k.jamPulang = "17:00";
+        });
+
+        function saveDataToStorage() {
+            localStorage.setItem('baraka_karyawan', JSON.stringify(karyawanList));
+            localStorage.setItem('baraka_absensi', JSON.stringify(absensiData));
+            localStorage.setItem('baraka_arsip', JSON.stringify(arsipList));
+            localStorage.setItem('baraka_config', JSON.stringify(config));
+        }
+
+        function resetAllData() {
+            if(confirm("Yakin ingin mereset seluruh data ke default?")) {
+                localStorage.clear();
+                location.reload();
+            }
+        }
+
+        function switchTab(tabId) {
+            ['dashboard', 'master', 'riwayat', 'arsip', 'pengaturan'].forEach(t => {
+                document.getElementById(`tab-${t}`).classList.add('hidden');
+                document.getElementById(`nav-${t}`).classList.remove('bg-red-800', 'text-amber-300', 'font-semibold');
+                document.getElementById(`nav-${t}`).classList.add('text-gray-200');
+            });
+            document.getElementById(`tab-${tabId}`).classList.remove('hidden');
+            document.getElementById(`nav-${tabId}`).classList.add('bg-red-800', 'text-amber-300', 'font-semibold');
+            if(tabId === 'riwayat') populateRiwayatDropdown();
+            if(tabId === 'arsip') renderArsip();
+        }
+
+        document.getElementById('filter-tanggal').value = activeDate;
+        document.getElementById('riwayat-tgl').value = activeDate;
+        document.getElementById('download-json-tgl').value = activeDate;
+        
+        document.getElementById('cfg-normal').value = config.normal;
+        document.getElementById('cfg-pot-menit').value = config.potMenit;
+        document.getElementById('cfg-pot-pulang').value = config.potPulang;
+        document.getElementById('cfg-dinas').value = config.dinasFull ? 'full' : 'zero';
+
+        renderDashboard();
+        renderMaster();
+
+        function importExcel(e) {
+            const file = e.target.files[0];
+            if(!file) return;
+            const reader = new FileReader();
+            reader.onload = function(evt) {
+                const data = new Uint8Array(evt.target.result);
+                const workbook = XLSX.read(data, {type: 'array'});
+                const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                const rows = XLSX.utils.sheet_to_json(firstSheet);
+                
+                if(!absensiData[activeDate]) absensiData[activeDate] = {};
+
+                rows.forEach(r => {
+                    let id = String(r['AC-No.'] || r['ID'] || '');
+                    let nama = String(r['Name'] || r['Nama'] || '');
+                    let timeStr = String(r['Time'] || r['Waktu'] || '');
+                    let state = String(r['State'] || r['Status'] || '');
+
+                    let parts = timeStr.split(' ');
+                    let jam = parts[1] ? parts[1].substring(0,5) : '06:00';
+                    let tgl = parts[0] ? parts[0].split('/').reverse().join('-') : activeDate;
+
+                    if(!absensiData[tgl]) absensiData[tgl] = {};
+                    if(!absensiData[tgl][id]) {
+                        absensiData[tgl][id] = { masuk: '', pulang: '', status: 'masuk' };
+                    }
+
+                    if(state.includes('In') || state.toLowerCase().includes('masuk')) {
+                        absensiData[tgl][id].masuk = jam;
+                    } else if(state.includes('Out') || state.toLowerCase().includes('pulang')) {
+                        absensiData[tgl][id].pulang = jam;
+                    } else {
+                        if(!absensiData[tgl][id].masuk) absensiData[tgl][id].masuk = jam;
+                        else absensiData[tgl][id].pulang = jam;
+                    }
+
+                    if(!karyawanList.some(k => k.id === id)) {
+                        karyawanList.push({ id: id, nama: nama, hp: '628123456789', uangMakan: config.normal, jamMasuk: '06:00', jamPulang: '17:00', status: 'masuk' });
+                    }
+                });
+
+                saveDataToStorage();
+                alert("Data Excel berhasil diimpor!");
+                renderDashboard();
+                renderMaster();
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function hitungUangMakan(karyawanId, tgl) {
+            let k = karyawanList.find(x => x.id === karyawanId) || { uangMakan: config.normal, jamMasuk: "06:00", status: "masuk" };
+            let abs = absensiData[tgl] && absensiData[tgl][karyawanId] ? absensiData[tgl][karyawanId] : { masuk: '', pulang: '', status: 'masuk' };
+            
+            let base = k.uangMakan !== undefined ? Number(k.uangMakan) : config.normal;
+            let status = abs.status || k.status || 'masuk';
+            if(['libur', 'cuti', 'sakit', 'alfa'].includes(status)) {
+                return { base: base, potonganRp: 0, diterima: 0, ket: status.toUpperCase() };
+            }
+            if(status === 'dinas' && !config.dinasFull) {
+                return { base: base, potonganRp: 0, diterima: 0, ket: 'DINAS (0)' };
+            }
+
+            let potongan = 0;
+            let jamMasukAcuan = k.jamMasuk || "06:00";
+            if(abs.masuk) {
+                let [mH, mM] = abs.masuk.split(':').map(Number);
+                let [jH, jM] = jamMasukAcuan.split(':').map(Number);
+                let menitMasuk = mH * 60 + mM;
+                let menitJadwal = jH * 60 + jM;
+                if(menitMasuk > menitJadwal) {
+                    let selisihMenit = menitMasuk - menitJadwal;
+                    let kelipatan5 = Math.ceil(selisihMenit / 5);
+                    potongan += kelipatan5 * config.potMenit;
+                }
+            } else {
+                potongan += base; 
+            }
+
+            let diterima = Math.max(0, base - potongan);
+            return { base: base, potonganRp: potongan, diterima: diterima, ket: 'Hadir' };
+        }
+
+        function renderDashboard() {
+            activeDate = document.getElementById('filter-tanggal').value || activeDate;
+            document.getElementById('current-date-display').innerText = `Tanggal: ${activeDate.split('-').reverse().join('/')}`;
+            
+            let tbody = document.getElementById('table-dashboard-body');
+            tbody.innerHTML = '';
+
+            let totalHadirMasuk = 0;
+            let totalAbsenPulang = 0;
+            let totalUangAll = 0;
+
+            karyawanList.forEach(k => {
+                let abs = absensiData[activeDate] && absensiData[activeDate][k.id] ? absensiData[activeDate][k.id] : { masuk: '', pulang: '', status: 'masuk' };
+                let calc = hitungUangMakan(k.id, activeDate);
+
+                if(abs.masuk) totalHadirMasuk++;
+                if(abs.pulang) totalAbsenPulang++;
+                totalUangAll += calc.diterima;
+
+                let statusPulangText = abs.pulang ? abs.pulang : (abs.masuk ? '<span class="text-xs text-amber-600 font-semibold italic">Belum Absen Pulang</span>' : '-');
+
+                let tr = document.createElement('tr');
+                tr.className = "hover:bg-gray-50 transition";
+                tr.innerHTML = `
+                    <td class="p-4 font-mono text-xs font-bold text-gray-600">${k.id}</td>
+                    <td class="p-4 font-semibold text-gray-800">${k.nama}</td>
+                    <td class="p-4">
+                        <select onchange="updateStatusHarian('${k.id}', this.value)" class="border rounded px-2 py-1 text-xs bg-white font-medium">
+                            <option value="masuk" ${abs.status=='masuk'?'selected':''}>Masuk</option>
+                            <option value="libur" ${abs.status=='libur'?'selected':''}>Libur</option>
+                            <option value="dinas" ${abs.status=='dinas'?'selected':''}>Dinas</option>
+                            <option value="cuti" ${abs.status=='cuti'?'selected':''}>Cuti</option>
+                            <option value="sakit" ${abs.status=='sakit'?'selected':''}>Sakit</option>
+                            <option value="alfa" ${abs.status=='alfa'?'selected':''}>Alfa</option>
+                        </select>
+                    </td>
+                    <td class="p-4 font-mono text-green-600 font-bold">${abs.masuk || '-'}</td>
+                    <td class="p-4 font-mono font-bold">${statusPulangText}</td>
+                    <td class="p-4 font-medium text-gray-700">Rp ${calc.base.toLocaleString('id-ID')}</td>
+                    <td class="p-4 text-red-600 font-medium">Rp ${calc.potonganRp.toLocaleString('id-ID')}</td>
+                    <td class="p-4 text-gray-900 font-extrabold">Rp ${calc.diterima.toLocaleString('id-ID')}</td>
+                    <td class="p-4 text-center space-x-1">
+                        <button onclick="openEditAbsen('${k.id}')" class="p-1.5 bg-blue-50 text-blue-600 hover:bg-blue-100 rounded transition" title="Edit Absen"><i class="fa-solid fa-pencil"></i></button>
+                        <button onclick="rollingAbsen('${k.id}')" class="p-1.5 bg-purple-50 text-purple-600 hover:bg-purple-100 rounded transition" title="Rolling Absen"><i class="fa-solid fa-rotate"></i></button>
+                        <button onclick="sendWhatsApp('${k.id}')" class="p-1.5 bg-green-50 text-green-600 hover:bg-green-100 rounded transition" title="Kirim WhatsApp Slip"><i class="fa-brands fa-whatsapp"></i></button>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+
+            document.getElementById('stat-total').innerText = karyawanList.length;
+            document.getElementById('stat-masuk').innerText = totalHadirMasuk;
+            document.getElementById('stat-pulang').innerText = totalAbsenPulang;
+            document.getElementById('stat-uang').innerText = `Rp ${totalUangAll.toLocaleString('id-ID')}`;
+        }
+
+        function updateStatusHarian(id, status) {
+            if(!absensiData[activeDate]) absensiData[activeDate] = {};
+            if(!absensiData[activeDate][id]) absensiData[activeDate][id] = { masuk: '06:00', pulang: '17:00' };
+            absensiData[activeDate][id].status = status;
+            saveDataToStorage();
+            renderDashboard();
+        }
+
+        function renderMaster() {
+            let keyword = document.getElementById('search-master').value.toLowerCase();
+            let tbody = document.getElementById('table-master-body');
+            tbody.innerHTML = '';
+
+            karyawanList.filter(k => k.nama.toLowerCase().includes(keyword) || k.id.includes(keyword)).forEach(k => {
+                let nominalUM = k.uangMakan !== undefined ? Number(k.uangMakan) : config.normal;
+                let jamMasukVal = k.jamMasuk ? k.jamMasuk : "06:00";
+                let jamPulangVal = k.jamPulang ? k.jamPulang : "17:00";
+
+                let tr = document.createElement('tr');
+                tr.className = "hover:bg-gray-50 transition";
+                tr.innerHTML = `
+                    <td class="p-4 font-mono text-xs font-bold">${k.id}</td>
+                    <td class="p-4 font-semibold">${k.nama}</td>
+                    <td class="p-4 text-gray-600">${k.hp}</td>
+                    <td class="p-4 font-bold text-red-700">Rp ${nominalUM.toLocaleString('id-ID')}</td>
+                    <td class="p-4 font-mono font-bold text-green-700">${jamMasukVal}</td>
+                    <td class="p-4 font-mono font-bold text-amber-700">${jamPulangVal}</td>
+                    <td class="p-4 text-center space-x-2">
+                        <button onclick="editKaryawan('${k.id}')" class="text-blue-600 hover:text-blue-800" title="Edit Master"><i class="fa-solid fa-pen-to-square"></i></button>
+                        <button onclick="hapusKaryawan('${k.id}')" class="text-red-600 hover:text-red-800" title="Hapus"><i class="fa-solid fa-trash"></i></button>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        let currentEditId = null;
+        function openModalKaryawan() {
+            currentEditId = null;
+            document.getElementById('modal-title').innerText = "Tambah Karyawan Baru";
+            document.getElementById('modal-form-content').innerHTML = `
+                <div><label class="block font-medium">ID / AC-No</label><input type="text" id="m-id" class="w-full border px-3 py-2 rounded-lg mt-1" required></div>
+                <div><label class="block font-medium">Nama Lengkap</label><input type="text" id="m-nama" class="w-full border px-3 py-2 rounded-lg mt-1" required></div>
+                <div><label class="block font-medium">No. WhatsApp</label><input type="text" id="m-hp" value="628123456789" class="w-full border px-3 py-2 rounded-lg mt-1"></div>
+                <div><label class="block font-medium">Nominal Uang Makan Pokok (Rp)</label><input type="number" id="m-um" value="${config.normal}" class="w-full border px-3 py-2 rounded-lg mt-1" required></div>
+                <div class="grid grid-cols-2 gap-2">
+                    <div><label class="block font-medium">Jam Masuk (Wajib)</label><input type="time" id="m-masuk" value="06:00" class="w-full border px-3 py-2 rounded-lg mt-1" required></div>
+                    <div><label class="block font-medium">Jam Pulang (Wajib)</label><input type="time" id="m-pulang" value="17:00" class="w-full border px-3 py-2 rounded-lg mt-1" required></div>
+                </div>
+            `;
+            document.getElementById('modal-edit').classList.remove('hidden');
+        }
+
+        function editKaryawan(id) {
+            currentEditId = id;
+            let k = karyawanList.find(x => x.id === id);
+            let currentUM = k.uangMakan !== undefined ? k.uangMakan : config.normal;
+            let jamMasukVal = k.jamMasuk ? k.jamMasuk : "06:00";
+            let jamPulangVal = k.jamPulang ? k.jamPulang : "17:00";
+
+            document.getElementById('modal-title').innerText = `Edit Karyawan: ${k.nama}`;
+            document.getElementById('modal-form-content').innerHTML = `
+                <div><label class="block font-medium">ID / AC-No</label><input type="text" id="m-id" value="${k.id}" disabled class="w-full border px-3 py-2 rounded-lg mt-1 bg-gray-100"></div>
+                <div><label class="block font-medium">Nama Lengkap</label><input type="text" id="m-nama" value="${k.nama}" class="w-full border px-3 py-2 rounded-lg mt-1" required></div>
+                <div><label class="block font-medium">No. WhatsApp</label><input type="text" id="m-hp" value="${k.hp}" class="w-full border px-3 py-2 rounded-lg mt-1"></div>
+                <div><label class="block font-medium">Nominal Uang Makan Pokok (Rp)</label><input type="number" id="m-um" value="${currentUM}" class="w-full border px-3 py-2 rounded-lg mt-1" required></div>
+                <div class="grid grid-cols-2 gap-2">
+                    <div><label class="block font-medium">Jam Masuk (Wajib)</label><input type="time" id="m-masuk" value="${jamMasukVal}" class="w-full border px-3 py-2 rounded-lg mt-1" required></div>
+                    <div><label class="block font-medium">Jam Pulang (Wajib)</label><input type="time" id="m-pulang" value="${jamPulangVal}" class="w-full border px-3 py-2 rounded-lg mt-1" required></div>
+                </div>
+            `;
+            document.getElementById('modal-edit').classList.remove('hidden');
+        }
+
+        function openEditAbsen(id) {
+            currentEditId = "absen_" + id;
+            let abs = absensiData[activeDate] && absensiData[activeDate][id] ? absensiData[activeDate][id] : { masuk: '', pulang: '' };
+            let k = karyawanList.find(x => x.id === id);
+            document.getElementById('modal-title').innerText = `Edit Jam Absen: ${k.nama}`;
+            document.getElementById('modal-form-content').innerHTML = `
+                <div><label class="block font-medium">Jam Masuk (IN)</label><input type="time" id="a-masuk" value="${abs.masuk}" class="w-full border px-3 py-2 rounded-lg mt-1"></div>
+                <div><label class="block font-medium">Jam Pulang (OUT)</label><input type="time" id="a-pulang" value="${abs.pulang}" class="w-full border px-3 py-2 rounded-lg mt-1"></div>
+            `;
+            document.getElementById('modal-edit').classList.remove('hidden');
+        }
+
+        function closeModal() {
+            document.getElementById('modal-edit').classList.add('hidden');
+        }
+
+        function saveModalData() {
+            if(currentEditId && currentEditId.startsWith('absen_')) {
+                let id = currentEditId.replace('absen_', '');
+                if(!absensiData[activeDate]) absensiData[activeDate] = {};
+                if(!absensiData[activeDate][id]) absensiData[activeDate][id] = {};
+                absensiData[activeDate][id].masuk = document.getElementById('a-masuk').value;
+                absensiData[activeDate][id].pulang = document.getElementById('a-pulang').value;
+                renderDashboard();
+            } else {
+                let id = document.getElementById('m-id').value;
+                let nama = document.getElementById('m-nama').value;
+                let hp = document.getElementById('m-hp').value;
+                let uangMakan = Number(document.getElementById('m-um').value);
+                let jamMasuk = document.getElementById('m-masuk').value;
+                let jamPulang = document.getElementById('m-pulang').value;
+
+                if(!jamMasuk) { alert("Jam masuk wajib diisi!"); return; }
+
+                if(currentEditId) {
+                    let k = karyawanList.find(x => x.id === currentEditId);
+                    k.nama = nama; k.hp = hp; k.uangMakan = uangMakan; k.jamMasuk = jamMasuk; k.jamPulang = jamPulang;
+                } else {
+                    if(!id || !nama) { alert("ID dan Nama wajib diisi!"); return; }
+                    if(karyawanList.some(x => x.id === id)) { alert("ID sudah ada!"); return; }
+                    karyawanList.push({ id, nama, hp, uangMakan, jamMasuk, jamPulang, status: 'masuk' });
+                }
+                renderMaster();
+                renderDashboard();
+            }
+            saveDataToStorage();
+            closeModal();
+        }
+
+        function hapusKaryawan(id) {
+            if(confirm("Yakin ingin menghapus karyawan ini?")) {
+                karyawanList = karyawanList.filter(x => x.id !== id);
+                saveDataToStorage();
+                renderMaster();
+                renderDashboard();
+            }
+        }
+
+        function rollingAbsen(id) {
+            if(!absensiData[activeDate]) absensiData[activeDate] = {};
+            let abs = absensiData[activeDate][id] || { masuk: '06:00', pulang: '17:00' };
+            let temp = abs.masuk;
+            abs.masuk = abs.pulang;
+            abs.pulang = temp;
+            absensiData[activeDate][id] = abs;
+            saveDataToStorage();
+            renderDashboard();
+        }
+
+        function sendWhatsApp(id) {
+            let k = karyawanList.find(x => x.id === id);
+            let calc = hitungUangMakan(id, activeDate);
+            let msg = `*SLIP UANG MAKAN BARAKA EXPRESS* %0APool Madiun - ${activeDate}%0A----------------------------------%0ANama: ${k.nama}%0AStatus: ${calc.ket}%0AUang Makan Pokok: Rp ${calc.base.toLocaleString('id-ID')}%0APotongan: Rp ${calc.potonganRp.toLocaleString('id-ID')}%0ATotal Diterima: *Rp ${calc.diterima.toLocaleString('id-ID')}*%0A----------------------------------%0ATerima Kasih!`;
+            window.open(`https://api.whatsapp.com/send?phone=${k.hp}&text=${msg}`, '_blank');
+        }
+
+        function populateRiwayatDropdown() {
+            let sel = document.getElementById('riwayat-karyawan');
+            sel.innerHTML = '';
+            karyawanList.forEach(k => {
+                let opt = document.createElement('option');
+                opt.value = k.id;
+                opt.innerText = `${k.id} - ${k.nama}`;
+                sel.appendChild(opt);
+            });
+        }
+
+        function getSeninSampaiMinggu(dateStr) {
+            let d = new Date(dateStr);
+            let day = d.getDay();
+            let diffToMonday = d.getDate() - day + (day === 0 ? -6 : 1);
+            let monday = new Date(d.setDate(diffToMonday));
+            
+            let weekDays = [];
+            for (let i = 0; i < 7; i++) {
+                let nextDay = new Date(monday);
+                nextDay.setDate(monday.getDate() + i);
+                let yyyy = nextDay.getFullYear();
+                let mm = String(nextDay.getMonth() + 1).padStart(2, '0');
+                let dd = String(nextDay.getDate()).padStart(2, '0');
+                weekDays.push(`${yyyy}-${mm}-${dd}`);
+            }
+            return weekDays;
+        }
+
+        // FUNGSI GENERATE SLIP MINGGUAN DENGAN TABEL 4 KOLOM
+        function generateSlipMingguan() {
+            let kid = document.getElementById('riwayat-karyawan').value;
+            let tglAcuan = document.getElementById('riwayat-tgl').value;
+            let k = karyawanList.find(x => x.id === kid) || { id: kid, nama: "Karyawan", uangMakan: config.normal };
+            
+            let hariMingguIni = getSeninSampaiMinggu(tglAcuan);
+            let namaHariList = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"];
+            
+            let totalDiterimaMingguan = 0;
+            let rincianHtml = "";
+
+            hariMingguIni.forEach((tgl, index) => {
+                let calc = hitungUangMakan(kid, tgl);
+                totalDiterimaMingguan += calc.diterima;
+                
+                // Format tanggal singkat (DD/MM) agar muat di printer thermal
+                let shortDate = tgl.split('-').slice(1).reverse().join('/');
+
+                rincianHtml += `
+                    <tr>
+                        <td style="padding: 2px 1px; font-weight: 900 !important; color: #000000 !important;">${namaHariList[index]}<br><span style="font-size: 8px; font-weight: 900 !important; color: #000000 !important;">${shortDate}</span></td>
+                        <td style="text-align: right; padding: 2px 1px; font-weight: 900 !important; color: #000000 !important;">${calc.base > 0 ? calc.base.toLocaleString('id-ID') : 0}</td>
+                        <td style="text-align: right; padding: 2px 1px; font-weight: 900 !important; color: #000000 !important;">${calc.potonganRp > 0 ? calc.potonganRp.toLocaleString('id-ID') : 0}</td>
+                        <td style="text-align: right; padding: 2px 1px; font-weight: 900 !important; color: #000000 !important;">${calc.diterima.toLocaleString('id-ID')}</td>
+                    </tr>
+                `;
+            });
+
+            let container = document.getElementById('slip-container');
+            container.classList.remove('hidden');
+            // Menyesuaikan lebar max container slip agar pas di layar preview dan cetak thermal
+            container.style.maxWidth = "320px";
+            container.innerHTML = `
+                <div style="font-size: 13px; font-weight: 900 !important; color: #000000 !important; text-align: center; margin-bottom: 3px;">BARAKA EXPRESS<br>POOL MADIUN</div>
+                <div style="font-size: 10px; font-weight: 900 !important; color: #000000 !important; text-align: center; margin-bottom: 6px;">Slip Rincian Mingguan</div>
+                
+                <div style="font-size: 9px; font-weight: 900 !important; color: #000000 !important; border-top: 1px dashed black; border-bottom: 1px dashed black; padding: 4px 0; margin-bottom: 4px;">
+                    <div>ID : ${k.id}</div>
+                    <div>Nama: ${k.nama}</div>
+                    <div>Periode: ${hariMingguIni[0]} s/d ${hariMingguIni[6]}</div>
+                </div>
+
+                <!-- Tabel Detail 4 Kolom untuk Thermal -->
+                <table style="width: 100%; font-size: 9px; font-weight: 900 !important; color: #000000 !important; border-top: 1px dashed black; border-bottom: 1px dashed black; margin: 4px 0; border-collapse: collapse;">
+                    <thead>
+                        <tr style="border-bottom: 1px solid black;">
+                            <th style="text-align: left; padding: 2px 1px; font-weight: 900 !important; color: #000000 !important;">Hari/Tgl</th>
+                            <th style="text-align: right; padding: 2px 1px; font-weight: 900 !important; color: #000000 !important;">Pokok</th>
+                            <th style="text-align: right; padding: 2px 1px; font-weight: 900 !important; color: #000000 !important;">Pot</th>
+                            <th style="text-align: right; padding: 2px 1px; font-weight: 900 !important; color: #000000 !important;">Terima</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${rincianHtml}
+                    </tbody>
+                </table>
+
+                <div style="font-size: 10px; font-weight: 900 !important; color: #000000 !important; text-align: center; margin-top: 6px;">
+                    TOTAL: Rp ${totalDiterimaMingguan.toLocaleString('id-ID')}
+                </div>
+                
+                <div class="no-print mt-4 space-y-2">
+                    <button onclick="window.print()" class="w-full bg-blue-600 text-white py-2 rounded text-sm font-bold shadow"><i class="fa-solid fa-print mr-1"></i>CETAK THERMAL</button>
+                    <button onclick="sendWhatsAppMingguan('${k.id}', '${hariMingguIni[0]}', '${hariMingguIni[6]}', ${totalDiterimaMingguan})" class="w-full bg-green-600 text-white py-2 rounded text-sm font-bold shadow"><i class="fa-brands fa-whatsapp mr-1"></i>KIRIM WA MINGGUAN</button>
+                </div>
+            `;
+        }
+
+        function sendWhatsAppMingguan(id, startTgl, endTgl, total) {
+            let k = karyawanList.find(x => x.id === id);
+            let msg = `*REKAP MINGGUAN UANG MAKAN BARAKA EXPRESS* %0APool Madiun (${startTgl} s/d ${endTgl})%0A----------------------------------%0ANama: ${k.nama}%0ATotal Diterima Mingguan: *Rp ${total.toLocaleString('id-ID')}*%0A----------------------------------%0ATerima Kasih!`;
+            window.open(`https://api.whatsapp.com/send?phone=${k.hp}&text=${msg}`, '_blank');
+        }
+
+        function simpanArsipHariIni() {
+            if(!arsipList.includes(activeDate)) {
+                arsipList.push(activeDate);
+                saveDataToStorage();
+                alert(`Data absensi tanggal ${activeDate} berhasil diarsipkan secara permanen!`);
+                renderArsip();
+            } else {
+                alert(`Tanggal ${activeDate} sudah ada di dalam arsip.`);
+            }
+        }
+
+        function renderArsip() {
+            let container = document.getElementById('arsip-list');
+            container.innerHTML = '';
+            if(arsipList.length === 0) {
+                container.innerHTML = `<p class="text-gray-500 text-sm">Belum ada arsip tanggal yang disimpan.</p>`;
+                return;
+            }
+            arsipList.forEach(tgl => {
+                let card = document.createElement('div');
+                card.className = "bg-gray-50 border p-4 rounded-xl shadow-sm flex justify-between items-center";
+                card.innerHTML = `
+                    <div>
+                        <h4 class="font-bold text-gray-800"><i class="fa-solid fa-calendar-day mr-2 text-red-700"></i>${tgl}</h4>
+                        <p class="text-xs text-gray-500 mt-0.5">Arsip Server Pool Madiun</p>
+                    </div>
+                    <div class="space-x-1">
+                        <button onclick="bukaArsip('${tgl}')" class="bg-red-700 hover:bg-red-800 text-white px-2.5 py-1.5 rounded-lg text-xs font-semibold shadow">Buka</button>
+                        <button onclick="hapusArsip('${tgl}')" class="bg-gray-200 hover:bg-red-100 text-red-600 px-2.5 py-1.5 rounded-lg text-xs font-semibold shadow" title="Hapus Arsip"><i class="fa-solid fa-trash"></i></button>
+                    </div>
+                `;
+                container.appendChild(card);
+            });
+        }
+
+        function bukaArsip(tgl) {
+            activeDate = tgl;
+            document.getElementById('filter-tanggal').value = tgl;
+            switchTab('dashboard');
+        }
+
+        function hapusArsip(tgl) {
+            if(confirm(`Yakin ingin menghapus arsip tanggal ${tgl}?`)) {
+                arsipList = arsipList.filter(x => x !== tgl);
+                saveDataToStorage();
+                renderArsip();
+            }
+        }
+
+        function downloadJsonPerTanggal() {
+            let tgl = document.getElementById('download-json-tgl').value;
+            if(!tgl) { alert("Pilih tanggal terlebih dahulu!"); return; }
+
+            let dataExport = {
+                tanggal: tgl,
+                absensi: absensiData[tgl] || {},
+                karyawan: karyawanList,
+                config: config
+            };
+
+            let dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(dataExport, null, 2));
+            let downloadAnchor = document.createElement('a');
+            downloadAnchor.setAttribute("href", dataStr);
+            downloadAnchor.setAttribute("download", `Baraka_Absen_${tgl}.json`);
+            document.body.appendChild(downloadAnchor);
+            downloadAnchor.click();
+            downloadAnchor.remove();
+        }
+
+        function savePengaturan() {
+            config.normal = Number(document.getElementById('cfg-normal').value);
+            config.potMenit = Number(document.getElementById('cfg-pot-menit').value);
+            config.potPulang = Number(document.getElementById('cfg-pot-pulang').value);
+            config.dinasFull = document.getElementById('cfg-dinas').value === 'full';
+            saveDataToStorage();
+            alert("Pengaturan sistem berhasil disimpan!");
+            renderDashboard();
+        }
+    </script>
+</body>
+</html>
